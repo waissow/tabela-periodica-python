@@ -15,16 +15,100 @@ Uso:
     python3 tabela.py formula CuSO4.5H2O   # hidrato também funciona
     python3 tabela.py categoria halogênio  # lista uma família
     python3 tabela.py                 # modo interativo
+
+Visual Web Wild no terminal (fundo escuro, lava amarelo/laranja e
+quadriculado discreto no cabeçalho) só quando a saída é um terminal
+de verdade. Com NO_COLOR definido, ou mandando a saída pra pipe/
+arquivo/teste, sai texto puro, sem nenhum código ANSI.
 """
 
 from __future__ import annotations
 
+import os
 import re
 import sys
 import unicodedata
 from collections import Counter
 
 from elementos import ELEMENTOS, POR_NUMERO, POR_SIMBOLO, Elemento
+
+# ---------------------------------------------------------------------------
+# Design system Web Wild no terminal
+#
+# Mesmos tokens do site: fundo quase preto (#050505), texto #f5f5f7,
+# muted #a8a8b8 e lava #ff5e00 -> #ffb300 -> #ffe600 nos títulos e
+# destaques. Um acento por vez; o resto é preto e cinza.
+#
+# Cor só em TTY: pipe, arquivo e teste recebem texto puro, e a
+# presença de NO_COLOR (qualquer valor) desliga tudo, como manda
+# a convenção https://no-color.org
+# ---------------------------------------------------------------------------
+
+_FUNDO = (5, 5, 5)  # --ww-bg #050505
+_TEXTO = (245, 245, 247)  # --ww-text #f5f5f7
+_MUTED = (168, 168, 184)  # --ww-muted #a8a8b8
+_FAINT = (143, 143, 158)  # --ww-faint #8f8f9e
+_LAVA = ((255, 94, 0), (255, 179, 0), (255, 230, 0))  # #ff5e00 #ffb300 #ffe600
+_LAVA_SUAVE = (255, 210, 122)  # --ww-lava-soft #ffd27a
+_PERIGO = (255, 138, 138)  # --ww-danger #ff8a8a
+_RESET = "\033[0m"
+
+
+def _usar_cor() -> bool:
+    """True só com terminal de verdade e sem NO_COLOR."""
+    if "NO_COLOR" in os.environ or os.environ.get("TERM") == "dumb":
+        return False
+    return bool(getattr(sys.stdout, "isatty", lambda: False)())
+
+
+def _pintar(texto: str, cor: tuple[int, int, int], *, negrito: bool = False) -> str:
+    """Texto na cor dada sobre o fundo escuro; puro se cor desligada."""
+    if not _usar_cor():
+        return texto
+    peso = "1;" if negrito else ""
+    r, g, b = cor
+    fr, fg, fb = _FUNDO
+    return f"\033[{peso}38;2;{r};{g};{b};48;2;{fr};{fg};{fb}m{texto}{_RESET}"
+
+
+def _lava(texto: str, *, negrito: bool = True) -> str:
+    """Gradiente lava caractere a caractere, igual ao do site."""
+    if not _usar_cor():
+        return texto
+    visiveis = [i for i, c in enumerate(texto) if c != " "]
+    if not visiveis:
+        return _pintar(texto, _LAVA[1], negrito=negrito)
+    partes = []
+    for i, c in enumerate(texto):
+        if c == " ":
+            partes.append(_pintar(c, _TEXTO))
+            continue
+        pos = visiveis.index(i) / max(len(visiveis) - 1, 1)  # 0..1
+        trecho = min(int(pos * (len(_LAVA) - 1)), len(_LAVA) - 2)
+        fracao = pos * (len(_LAVA) - 1) - trecho
+        cor = tuple(
+            round(a + (b - a) * fracao)
+            for a, b in zip(_LAVA[trecho], _LAVA[trecho + 1])
+        )
+        partes.append(_pintar(c, cor, negrito=negrito))  # type: ignore[arg-type]
+    return "".join(partes)
+
+
+def _cabecalho() -> str:
+    """Quadriculado discreto em caracteres + título lava + assinatura."""
+    grade_a = "  + · + · + · + · + · + · + · + · + · + · + · +"
+    grade_b = "  · + · + · + · + · + · + · + · + · + · + · + ·"
+    return "\n".join(
+        [
+            _pintar(grade_a, _FAINT),
+            _pintar(grade_b, _FAINT),
+            f"  {_lava('Tabela Periódica')}  {_pintar('· Web Wild', _MUTED)}",
+            _pintar("  118 elementos e massa molar, direto no terminal.", _MUTED),
+            _pintar(grade_b, _FAINT),
+            _pintar(grade_a, _FAINT),
+            _pintar("  Digite 'ajuda' pra ver os comandos, ou 'sair'.", _MUTED),
+        ]
+    )
 
 
 def _sem_acento(texto: str) -> str:
@@ -141,19 +225,37 @@ def detalhar_formula(formula: str) -> str:
         elemento = POR_SIMBOLO[simbolo]
         parcial = elemento.massa * qtd
         total += parcial
+        # Pinta depois de alinhar, pra ANSI não bagunçar as colunas.
         linhas.append(
-            f"  {simbolo:<3} {elemento.nome:<12} {qtd:>3} × "
+            f"  {_pintar(f'{simbolo:<3}', _LAVA_SUAVE, negrito=True)} "
+            f"{elemento.nome:<12} {qtd:>3} × "
             f"{elemento.massa:>8.3f} = {parcial:>9.3f} g/mol"
         )
-    linhas.append(f"  {'':<3} {'TOTAL':<12} {'':>3}   {'':>8}   {total:>9.3f} g/mol")
+    rotulo_total = f"{'TOTAL':<12}"
+    valor_total = f"{total:>9.3f}"
+    linhas.append(
+        f"  {'':<3} {_lava(rotulo_total)} {'':>3}   {'':>8}   "
+        f"{_pintar(valor_total, _LAVA[1], negrito=True)} g/mol"
+    )
     return "\n".join(linhas)
 
 
 def mostrar(elemento: Elemento) -> str:
+    if not _usar_cor():
+        return (
+            f"{elemento.numero} · {elemento.simbolo} — {elemento.nome}\n"
+            f"  massa atômica: {elemento.massa} u\n"
+            f"  categoria:     {elemento.categoria.replace('-', ' ')}"
+        )
     return (
-        f"{elemento.numero} · {elemento.simbolo} — {elemento.nome}\n"
-        f"  massa atômica: {elemento.massa} u\n"
-        f"  categoria:     {elemento.categoria.replace('-', ' ')}"
+        f"{_pintar(str(elemento.numero), _MUTED)} "
+        f"{_pintar('·', _MUTED)} {_lava(elemento.simbolo)} "
+        f"{_pintar('—', _MUTED)} {_pintar(elemento.nome, _TEXTO, negrito=True)}\n"
+        f"  {_pintar('massa atômica:', _MUTED)} "
+        f"{_pintar(str(elemento.massa), _LAVA_SUAVE, negrito=True)} "
+        f"{_pintar('u', _MUTED)}\n"
+        f"  {_pintar('categoria:    ', _MUTED)} "
+        f"{_pintar(elemento.categoria.replace('-', ' '), _TEXTO)}"
     )
 
 
@@ -162,6 +264,21 @@ Digite um símbolo (Fe), nome (ferro), número (26) ou:
   formula H2O          massa molar com a conta aberta
   categoria halogênio  lista os elementos da família
   sair"""
+
+
+def _ajuda() -> str:
+    if not _usar_cor():
+        return _AJUDA
+    return "\n".join(
+        [
+            _pintar("Digite um símbolo (Fe), nome (ferro), número (26) ou:", _MUTED),
+            f"  {_pintar('formula H2O', _LAVA_SUAVE, negrito=True)}"
+            f"{_pintar('          massa molar com a conta aberta', _MUTED)}",
+            f"  {_pintar('categoria halogênio', _LAVA_SUAVE, negrito=True)}"
+            f"{_pintar('  lista os elementos da família', _MUTED)}",
+            f"  {_pintar('sair', _LAVA_SUAVE, negrito=True)}",
+        ]
+    )
 
 
 def executar(comando: str) -> bool:
@@ -175,25 +292,45 @@ def executar(comando: str) -> bool:
     if verbo in {"sair", "exit", "quit"}:
         return False
     if verbo == "ajuda":
-        print(_AJUDA)
+        print(_ajuda())
     elif verbo in {"formula", "massa"}:
         if not resto:
-            print("Uso: formula H2O")
+            print(_pintar("Uso: formula H2O", _MUTED))
         else:
             try:
-                print(f"{resto} — massa molar ≈ {massa_molar(resto):.3f} g/mol")
+                valor = f"{massa_molar(resto):.3f}"
+                if _usar_cor():
+                    print(
+                        f"{_lava(resto)} {_pintar('— massa molar ≈', _MUTED)} "
+                        f"{_pintar(valor, _LAVA[1], negrito=True)} "
+                        f"{_pintar('g/mol', _MUTED)}"
+                    )
+                else:
+                    print(f"{resto} — massa molar ≈ {valor} g/mol")
                 print(detalhar_formula(resto))
             except ValueError as exc:
-                print(f"Erro: {exc}")
+                print(_pintar(f"Erro: {exc}", _PERIGO))
     elif verbo == "categoria":
         achados = por_categoria(resto)
         if not achados:
-            print(f"Nenhum elemento na categoria {resto!r}.")
+            print(_pintar(f"Nenhum elemento na categoria {resto!r}.", _PERIGO))
         for elemento in achados:
-            print(f"  {elemento.numero:>3} {elemento.simbolo:<3} {elemento.nome}")
+            numero = f"{elemento.numero:>3}"
+            simbolo = f"{elemento.simbolo:<3}"
+            print(
+                f"  {_pintar(numero, _MUTED)} "
+                f"{_pintar(simbolo, _LAVA_SUAVE, negrito=True)} {elemento.nome}"
+            )
     else:
         elemento = buscar(comando.strip())
-        print(mostrar(elemento) if elemento else f"Não achei {comando.strip()!r}. Tenta 'ajuda'.")
+        if elemento:
+            print(mostrar(elemento))
+        else:
+            print(
+                _pintar(
+                    f"Não achei {comando.strip()!r}. Tenta 'ajuda'.", _PERIGO
+                )
+            )
     return True
 
 
@@ -201,10 +338,10 @@ def main(argv: list[str]) -> int:
     if len(argv) > 1:
         executar(" ".join(argv[1:]))
         return 0
-    print("Tabela periódica — digite 'ajuda' ou 'sair'.")
+    print(_cabecalho())
     while True:
         try:
-            linha = input(">>> ")
+            linha = input(_pintar(">>> ", _LAVA[1], negrito=True))
         except (EOFError, KeyboardInterrupt):
             print()
             break
