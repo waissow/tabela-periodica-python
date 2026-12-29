@@ -1,6 +1,6 @@
 ![Tabela Periódica em Python — elementos e massa molar](imagens/banner-tabela-periodica-python.png)
 
-*Identidade Web Wild — lava + roxo, Montserrat Thin nos títulos.*
+*Identidade Web Wild — preto e branco, Geist nos títulos.*
 
 # Tabela Periódica em Python
 
