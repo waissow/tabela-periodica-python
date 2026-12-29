@@ -1,6 +1,9 @@
+![Tabela Periódica em Python — elementos e massa molar](imagens/banner-tabela-periodica-python.png)
+
+*Identidade Web Wild — lava + roxo, Montserrat Thin nos títulos.*
+
 # Tabela Periódica em Python
 
-![Tabela Periódica em Python — elementos e massa molar](imagens/banner-tabela-periodica-python.png)
 
 Esse é o projeto que junta minhas duas áreas: estudo Engenharia de IA & Química e programo. Então fiz a ferramenta que eu mesmo queria ter na hora de estudar — buscar elemento e calcular massa molar de fórmula direto no terminal, sem abrir navegador e sem fazer conta na mão.
 
@@ -57,4 +60,4 @@ MIT — pode usar, estudar e adaptar. Se for da química também, me conta o que
 
 ---
 
-[Walysson Lima](https://github.com/waissow) · Fortaleza/CE e Caxias/MA · Engenharia de IA & Química
+[Walysson Lima](https://github.com/waissow) · Caxias/MA · Engenharia de IA & Química
